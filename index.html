@@ -443,6 +443,28 @@
     transform: translateY(-2px);
     box-shadow: 0 6px 20px rgba(2,128,144,0.3);
   }
+
+  /* 上一步按鈕 */
+  .back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: none;
+    border: 1px solid #CBD5E1;
+    color: #64748B;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 13px;
+    padding: 6px 14px;
+    border-radius: 20px;
+    margin-bottom: 16px;
+    transition: all 0.2s ease;
+  }
+  .back-btn:hover {
+    background: #F0FDFA;
+    color: #028090;
+    border-color: #028090;
+  }
 </style>
 </head>
 <body>
@@ -464,23 +486,56 @@
 <script>
 // ===== 狀態 =====
 const state = {
-  step: 0,           // 0=起始, 1=化療確認, 2=組合處方, 3=用完即丟, 4=≥1200×2, 5=階層沿用, 6=結果
-  subStep: null,     // null | "counter"（計數器輸入子狀態）
+  step: 0,           // 0=起始, 1=化療確認, 2=用完即丟(規則3), 3=組合處方(規則2), 4=≥1200×2(規則5), 5=共用 SET(規則4), 6=結果
+  subStep: null,
   setCount: 0,
   setDetails: [],
   pathHistory: [],
   drugContext: null,
+  hasCombo: false,
+  _snapshots: [],    // 用於上一步功能
+  _tempCount: null,
 };
 
-// ===== 規則定義 =====
+// ===== 規則定義（依新順序）=====
 const RULES = [
-  null, // index 0 placeholder
-  { name: "化療藥確認與 CSTD", color: "#028090" },
-  { name: "規則 2：組合處方", color: "#00A896" },
-  { name: "規則 3：用完即丟", color: "#E65C00" },
-  { name: "規則 5：≥1200 min × 2 例外", color: "#9333EA" },
-  { name: "規則 4：SET 階層沿用", color: "#02C39A" },
+  null,
+  { name: "化療藥確認與 CSTD", color: "#028090", step: 1 },
+  { name: "規則 3：用完即丟", color: "#E65C00", step: 2 },
+  { name: "規則 2：組合處方", color: "#00A896", step: 3 },
+  { name: "規則 5：≥1200 分鐘 × 2 例外", color: "#9333EA", step: 4 },
+  { name: "規則 4：可共用 SET 階層", color: "#02C39A", step: 5 },
 ];
+
+// ===== 快照（上一步）=====
+function pushSnapshot() {
+  state._snapshots.push({
+    step: state.step,
+    subStep: state.subStep,
+    _tempCount: state._tempCount,
+    hasCombo: state.hasCombo,
+    setCount: state.setCount,
+    setDetails: JSON.parse(JSON.stringify(state.setDetails)),
+    pathHistory: JSON.parse(JSON.stringify(state.pathHistory)),
+  });
+}
+
+function goBack() {
+  if (!state._snapshots || state._snapshots.length === 0) {
+    // 已無上一步，回起始畫面
+    reset();
+    return;
+  }
+  const prev = state._snapshots.pop();
+  state.step = prev.step;
+  state.subStep = prev.subStep;
+  state._tempCount = prev._tempCount;
+  state.hasCombo = prev.hasCombo;
+  state.setCount = prev.setCount;
+  state.setDetails = prev.setDetails;
+  state.pathHistory = prev.pathHistory;
+  render();
+}
 
 // ===== 預設範例 =====
 const PRESETS = [
@@ -552,10 +607,10 @@ function renderProgress() {
   bar.innerHTML = "";
   const steps = [
     { num: "1", label: "化療確認" },
-    { num: "2", label: "組合處方" },
-    { num: "3", label: "用完即丟" },
+    { num: "2", label: "用完即丟" },
+    { num: "3", label: "組合處方" },
     { num: "4", label: "≥1200×2" },
-    { num: "5", label: "階層沿用" },
+    { num: "5", label: "共用 SET" },
   ];
   steps.forEach((s, i) => {
     const div = document.createElement("div");
@@ -609,12 +664,13 @@ function loadPreset(id) {
 }
 
 function startFlow() {
-  // 從 step 1 開始（化療確認問題）
   state.step = 1;
   state.subStep = null;
+  state.hasCombo = false;
   state.setCount = 0;
   state.setDetails = [];
   state.pathHistory = [];
+  state._snapshots = [];
   render();
 }
 
@@ -626,17 +682,27 @@ function renderQuestion(main) {
   if (state.step === 1) {
     questionHTML = renderChemoCSTD(rule);
   } else if (state.step === 2) {
-    questionHTML = renderRule2(rule);
-  } else if (state.step === 3) {
+    // 規則 3（用完即丟，先做）
     questionHTML = state.subStep === "counter" ? renderRule3Counter(rule) : renderRule3(rule);
+  } else if (state.step === 3) {
+    // 規則 2（組合處方）
+    questionHTML = renderRule2(rule);
   } else if (state.step === 4) {
+    // 規則 5（≥1200×2）
     questionHTML = state.subStep === "counter" ? renderRule5Counter(rule) : renderRule5(rule);
   } else if (state.step === 5) {
+    // 規則 4（共用 SET）
     questionHTML = renderRule4(rule);
   }
 
+  // 上一步按鈕（除了 step 1 都顯示）
+  const backBtn = (state.step > 1)
+    ? `<button class="back-btn" onclick="goBack()">← 上一步</button>`
+    : "";
+
   main.innerHTML = `
     <div class="question-screen">
+      ${backBtn}
       ${questionHTML}
       ${renderPathHistory()}
     </div>
@@ -664,6 +730,7 @@ function renderChemoCSTD(rule) {
 }
 
 function answerChemoCSTD(hasChemo) {
+  pushSnapshot();
   if (hasChemo) {
     state.pathHistory.push({
       rule: "化療確認",
@@ -671,7 +738,7 @@ function answerChemoCSTD(hasChemo) {
       answer: "是",
       outcome: "✓ 所有藥物必須使用 CSTD，繼續判斷",
     });
-    state.step = 2;
+    state.step = 2;  // 進入規則 3（用完即丟）
   } else {
     state.pathHistory.push({
       rule: "化療確認",
@@ -679,91 +746,48 @@ function answerChemoCSTD(hasChemo) {
       answer: "否",
       outcome: "本流程僅適用化療藥物備品計算",
     });
-    state.step = 6;  // 直接到結果頁
+    state.step = 6;
   }
   render();
 }
 
-function renderRule2(rule) {
-  const presetHint = state.drugContext ? getPresetHint(state.drugContext, 2) : "";
-  return `
-    <span class="rule-badge" style="background:${rule.color}">${rule.name}</span>
-    <h2>本日處方中，是否有藥品混合於同一包稀釋液？</h2>
-    <div class="question-hint">
-      <strong>觸發條件（任一即可）</strong>：<br>
-      • 治療單同一行同時列出兩種藥品（如「Pertuzumab + Trastuzumab」）<br>
-      • 兩個以上藥品共用同一稀釋溶液體積，且開始時間相同<br>
-      • 特殊醫囑標示「mix」「+」「合併」「混合」「同袋」「same bag」
-      ${presetHint}
-    </div>
-    <div class="answer-buttons">
-      <button class="btn btn-yes" onclick="answerRule2(true)">是，有組合處方</button>
-      <button class="btn btn-no" onclick="answerRule2(false)">否，各藥分包輸注</button>
-    </div>
-  `;
-}
-
-function answerRule2(hasCombo) {
-  if (hasCombo) {
-    state.setCount++;
-    state.setDetails.push({
-      type: "依組合中規格較高者",
-      drugs: ["組合處方（同袋）"],
-      reason: "規則 2 組合處方共用 SET",
-      tag: "general",
-    });
-    state.pathHistory.push({
-      rule: "規則 2",
-      question: "是否組合處方？",
-      answer: "是",
-      outcome: "視為一個給藥單元，+1 條 SET",
-      setAdd: "+1",
-    });
-  } else {
-    state.pathHistory.push({
-      rule: "規則 2",
-      question: "是否組合處方？",
-      answer: "否",
-      outcome: "各藥獨立判斷，進入規則 3",
-    });
-  }
-  state.step = 3;
-  render();
-}
-
+// ===== 規則 3：用完即丟（先做，多數情況下第一個給藥）=====
 function renderRule3(rule) {
   const presetHint = state.drugContext ? getPresetHint(state.drugContext, 3) : "";
   return `
     <span class="rule-badge" style="background:${rule.color}">${rule.name}</span>
-    <h2>剩餘藥品中，是否有 -mab、ADC 或特殊載體？</h2>
+    <h2>處方中是否有需要「用完即丟」的藥品？</h2>
     <div class="question-hint">
-      <strong>用完即丟三類</strong>：<br>
+      <strong>用完即丟三類藥品</strong>（多數情況下會第一個給藥）：<br>
       • <strong>單株抗體 -mab</strong>：Bevacizumab、Pembrolizumab、Nivolumab、Trastuzumab、Rituximab 等<br>
       • <strong>ADC 抗體藥物複合體</strong>：Mylotarg、Enhertu、Kadcyla、Polivy、Adcetris、Padcev 等<br>
-      • <strong>類別 B 特殊載體</strong>：Lipo-Dox、ONIVYDE、Abraxane
+      • <strong>特殊載體</strong>：Lipo-Dox、ONIVYDE、Abraxane<br>
+      <br>
+      <strong>處理方式</strong>：每一個用完即丟藥品 = 1 條獨立 SET
       ${presetHint}
     </div>
     <div class="answer-buttons">
-      <button class="btn btn-yes" onclick="answerRule3(true)">是，至少一筆用完即丟</button>
-      <button class="btn btn-no" onclick="answerRule3(false)">否，皆非以上類別</button>
+      <button class="btn btn-yes" onclick="answerRule3(true)">是，有用完即丟藥品</button>
+      <button class="btn btn-no" onclick="answerRule3(false)">否，沒有用完即丟藥品</button>
     </div>
   `;
 }
 
 function answerRule3(hasDiscard) {
+  pushSnapshot();
   if (hasDiscard) {
-    // 進入計數器子狀態，不立即離開 step 3
+    // 進入計數器子狀態
     state.subStep = "counter";
-    state._tempCount = 1;  // 預設值
+    state._tempCount = 1;
     render();
   } else {
     state.pathHistory.push({
       rule: "規則 3",
       question: "是否用完即丟？",
       answer: "否",
-      outcome: "進入規則 5 判斷",
+      outcome: "繼續判斷組合處方",
     });
-    state.step = 4;
+    state.step = 3;  // 進入規則 2（組合處方）
     render();
   }
 }
@@ -772,15 +796,16 @@ function renderRule3Counter(rule) {
   const n = state._tempCount || 1;
   return `
     <span class="rule-badge" style="background:${rule.color}">${rule.name}</span>
-    <h2>請輸入用完即丟藥品的品項數量</h2>
+    <h2>共有幾個用完即丟藥品？</h2>
     <div class="question-hint">
       <strong>計算範例</strong>：<br>
-      • EV+P 方案 → 2 個（Padcev、Pembrolizumab）<br>
-      • Bev + GC → 1 個（Bevacizumab；GC 走規則 4 沿用）<br>
-      • Bev + IFL → 1 個（Bevacizumab；IFL 走規則 4 沿用）
+      • Pembrolizumab 單藥 → 1 個<br>
+      • EV+P 方案（Padcev + Pembrolizumab）→ 2 個<br>
+      • Bev + GC 方案 → 1 個（只算 Bevacizumab，GC 不算）<br>
+      • Bev + IFL 方案 → 1 個（只算 Bevacizumab）
     </div>
     <div class="counter-container">
-      <div class="counter-label">用完即丟品項數</div>
+      <div class="counter-label">用完即丟藥品數</div>
       <div class="counter-controls">
         <button class="counter-btn" onclick="adjustCount(-1)" ${n <= 1 ? "disabled" : ""}>−</button>
         <span class="counter-display">${n}<span class="counter-unit">個</span></span>
@@ -797,6 +822,7 @@ function adjustCount(delta) {
 }
 
 function confirmRule3Count() {
+  pushSnapshot();
   const count = state._tempCount || 1;
   for (let i = 0; i < count; i++) {
     state.setCount++;
@@ -816,7 +842,51 @@ function confirmRule3Count() {
   });
   state.subStep = null;
   state._tempCount = null;
-  state.step = 4;
+  state.step = 3;  // 進入規則 2（組合處方）
+  render();
+}
+
+// ===== 規則 2：組合處方 =====
+function renderRule2(rule) {
+  const presetHint = state.drugContext ? getPresetHint(state.drugContext, 2) : "";
+  return `
+    <span class="rule-badge" style="background:${rule.color}">${rule.name}</span>
+    <h2>處方中是否有「兩種以上藥品泡在同一包稀釋液」的情況？</h2>
+    <div class="question-hint">
+      <strong>判斷條件（任一即可）</strong>：<br>
+      • 治療單同一行同時列出兩種藥品（如「Pertuzumab + Trastuzumab」）<br>
+      • 兩個以上藥品共用同一稀釋溶液體積，且開始時間相同<br>
+      • 特殊醫囑標示「mix」「+」「合併」「混合」「同袋」「same bag」<br>
+      <br>
+      <strong>處理方式</strong>：組合處方視為一個給藥單元，與後續可共用 SET 的藥品共同判斷規格
+      ${presetHint}
+    </div>
+    <div class="answer-buttons">
+      <button class="btn btn-yes" onclick="answerRule2(true)">是，有組合處方</button>
+      <button class="btn btn-no" onclick="answerRule2(false)">否，藥品各自分包</button>
+    </div>
+  `;
+}
+
+function answerRule2(hasCombo) {
+  pushSnapshot();
+  if (hasCombo) {
+    state.hasCombo = true;
+    state.pathHistory.push({
+      rule: "規則 2",
+      question: "是否組合處方？",
+      answer: "是",
+      outcome: "視為一個給藥單元，併入共用 SET 判斷",
+    });
+  } else {
+    state.pathHistory.push({
+      rule: "規則 2",
+      question: "是否組合處方？",
+      answer: "否",
+      outcome: "繼續判斷 ≥1200 分鐘 × 2 例外",
+    });
+  }
+  state.step = 4;  // 進入規則 5
   render();
 }
 
@@ -824,32 +894,35 @@ function renderRule5(rule) {
   const presetHint = state.drugContext ? getPresetHint(state.drugContext, 4) : "";
   return `
     <span class="rule-badge" style="background:${rule.color}">${rule.name}</span>
-    <h2>同日是否有 2 筆或以上藥品 DURATION ≥ 1200 min？</h2>
+    <h2>同日是否有 2 個或以上的藥品輸注時間 ≥ 1200 分鐘？</h2>
     <div class="question-hint">
-      <strong>觸發條件（必須兩筆同時 ≥1200 min）</strong>：<br>
-      • 例：F-FU 1440 min + Leucovorin 1440 min → ✓ 觸發<br>
-      • 例：F-FU 1440 min + Cisplatin 60 min → ✗ 不觸發（只有一筆 ≥1200）<br>
-      • 時間判斷務必使用<strong>給藥紀錄</strong>資料，不得使用治療單時間
+      <strong>觸發條件（必須兩個同時 ≥1200 分鐘 / 20 小時）</strong>：<br>
+      • 例：F-FU 1440 分鐘 + Leucovorin 1440 分鐘 → ✓ 觸發<br>
+      • 例：F-FU 1440 分鐘 + Cisplatin 60 分鐘 → ✗ 不觸發（只有一個 ≥1200）<br>
+      • 時間判斷務必使用<strong>給藥紀錄</strong>資料，不得使用治療單時間<br>
+      <br>
+      <strong>處理方式</strong>：觸發的藥品各自獨立 SET（無法共用，因輸注時間重疊）
       ${presetHint}
     </div>
     <div class="answer-buttons">
-      <button class="btn btn-yes" onclick="answerRule5(true)">是，有 2 筆以上 ≥1200 min</button>
+      <button class="btn btn-yes" onclick="answerRule5(true)">是，有 2 個以上 ≥1200 分鐘</button>
       <button class="btn btn-no" onclick="answerRule5(false)">否</button>
     </div>
   `;
 }
 
 function answerRule5(triggered) {
+  pushSnapshot();
   if (triggered) {
     state.subStep = "counter";
-    state._tempCount = 2;  // 至少兩筆才會觸發
+    state._tempCount = 2;
     render();
   } else {
     state.pathHistory.push({
       rule: "規則 5",
-      question: "≥1200 min × 2？",
+      question: "≥1200 分鐘 × 2？",
       answer: "否",
-      outcome: "進入規則 4 沿用判斷",
+      outcome: "繼續判斷可共用 SET 階層",
     });
     state.step = 5;
     render();
@@ -860,20 +933,20 @@ function renderRule5Counter(rule) {
   const n = state._tempCount || 2;
   return `
     <span class="rule-badge" style="background:${rule.color}">${rule.name}</span>
-    <h2>請輸入 DURATION ≥1200 min 的藥品數量</h2>
+    <h2>共有幾個藥品輸注時間 ≥1200 分鐘？</h2>
     <div class="question-hint">
-      <strong>注意</strong>：至少需 2 筆才觸發此規則。觸發的藥品各自獨立 SET。<br>
-      • F-FU + Leucovorin 同時 pump 24h → 2 個<br>
+      <strong>注意</strong>：至少需 2 個才觸發此規則。觸發的藥品各自獨立 SET。<br>
+      • F-FU + Leucovorin 同時 24h pump → 2 個<br>
       • F-FU + Methotrexate + Leucovorin 同時長時間 → 3 個
     </div>
     <div class="counter-container">
-      <div class="counter-label">≥1200 min 藥品數</div>
+      <div class="counter-label">≥1200 分鐘藥品數</div>
       <div class="counter-controls">
         <button class="counter-btn" onclick="adjustCountR5(-1)" ${n <= 2 ? "disabled" : ""}>−</button>
         <span class="counter-display">${n}<span class="counter-unit">個</span></span>
         <button class="counter-btn" onclick="adjustCountR5(1)">+</button>
       </div>
-      <button class="counter-confirm-btn" onclick="confirmRule5Count()">確認 ${n} 個 ≥1200 min</button>
+      <button class="counter-confirm-btn" onclick="confirmRule5Count()">確認 ${n} 個 ≥1200 分鐘</button>
     </div>
   `;
 }
@@ -884,19 +957,20 @@ function adjustCountR5(delta) {
 }
 
 function confirmRule5Count() {
+  pushSnapshot();
   const count = state._tempCount || 2;
   for (let i = 0; i < count; i++) {
     state.setCount++;
     state.setDetails.push({
       type: "一般 SET（規則 5 例外）",
       drugs: [`長時間輸注藥品 ${i + 1}`],
-      reason: "規則 5 ≥1200 min × 2",
+      reason: "規則 5 ≥1200 分鐘 × 2",
       tag: "general",
     });
   }
   state.pathHistory.push({
     rule: "規則 5",
-    question: "≥1200 min × 2？",
+    question: "≥1200 分鐘 × 2？",
     answer: "是",
     outcome: `${count} 個觸發，各自獨立 SET`,
     setAdd: `+${count}`,
@@ -909,57 +983,81 @@ function confirmRule5Count() {
 
 function renderRule4(rule) {
   const presetHint = state.drugContext ? getPresetHint(state.drugContext, 5) : "";
+  const comboReminder = state.hasCombo
+    ? `<br><br><span style="background:#FFF3E0;padding:6px 12px;border-radius:6px;color:#E65C00;font-weight:bold;">⚠ 提醒：本次有組合處方單元，請將該單元一併納入共用 SET 判斷</span>`
+    : "";
+  // hasCombo 時不顯示「沒有可共用的藥品」（組合處方本身就是要共用的單元）
+  const noneOption = state.hasCombo ? "" : `
+      <button class="choice-btn" onclick="answerRule4('none')">
+        <div class="choice-title">沒有可共用 SET 的藥品</div>
+        <div class="choice-desc">所有藥品都已用完即丟或例外處理，無需備共用 SET</div>
+      </button>`;
   return `
     <span class="rule-badge" style="background:${rule.color}">${rule.name}</span>
-    <h2>剩餘依序給藥的藥品序列中，最高階 SET 為何？</h2>
+    <h2>排除用完即丟藥品，其餘可共用 SET 的最高階為何？</h2>
     <div class="question-hint">
-      <strong>沿用核心原則</strong>：序列以最高階 SET 為主，整段使用該 SET<br>
+      <strong>判斷原則</strong>：可共用 SET 的藥品中，以最高階 SET 規格為主，整段使用該 SET<br>
       • SET 階層：<strong>TPN ＞ NTG ＞ 一般</strong>（單一階層）<br>
-      • TPN SET 可用於 NTG SET 藥品；TPN／NTG SET 可用於一般 SET 藥品<br>
+      • TPN SET 可同時輸注 NTG、一般藥品；NTG SET 可同時輸注一般藥品<br>
       • 反向不可（一般 SET 線不可用於 TPN／NTG 藥品）
+      ${comboReminder}
       ${presetHint}
     </div>
     <div class="choice-grid">
       <button class="choice-btn" onclick="answerRule4('tpn')">
-        <div class="choice-title">序列含 TPN SET 藥品</div>
+        <div class="choice-title">有 TPN SET 藥品</div>
         <div class="choice-desc">含 Paclitaxel、Cabazitaxel 等 → 整段使用 1 條 TPN SET（可同時涵蓋 NTG、一般藥品）</div>
       </button>
       <button class="choice-btn" onclick="answerRule4('ntg')">
-        <div class="choice-title">序列含 NTG SET（不含 TPN）</div>
+        <div class="choice-title">有 NTG SET 藥品（無 TPN）</div>
         <div class="choice-desc">含 Docetaxel、Etoposide、Carmustine → 整段使用 1 條 NTG SET</div>
       </button>
       <button class="choice-btn" onclick="answerRule4('general')">
         <div class="choice-title">全部為一般 SET 藥品</div>
         <div class="choice-desc">如 GC、MVAC、5-FU 等 → 整段使用 1 條一般 SET</div>
       </button>
-      <button class="choice-btn" onclick="answerRule4('none')">
-        <div class="choice-title">已無剩餘藥品</div>
-        <div class="choice-desc">前面規則已涵蓋所有藥品</div>
-      </button>
+      ${noneOption}
     </div>
   `;
 }
 
 function answerRule4(choice) {
+  pushSnapshot();
   let outcome = "", setAdd = "";
+  const comboPrefix = state.hasCombo ? "組合處方 + " : "";
   if (choice === "tpn") {
     state.setCount++;
-    state.setDetails.push({ type: "TPN SET", drugs: ["序列沿用（涵蓋 NTG、一般藥品）"], reason: "規則 4 沿用至最高階 TPN", tag: "tpn" });
+    state.setDetails.push({
+      type: "TPN SET",
+      drugs: [comboPrefix + "序列沿用（涵蓋 NTG、一般藥品）"],
+      reason: state.hasCombo ? "規則 2 + 規則 4 共同判斷：組合處方併入序列，最高階為 TPN" : "規則 4 沿用至最高階 TPN",
+      tag: "tpn"
+    });
     outcome = "整段使用 TPN SET（沿用）"; setAdd = "+1";
   } else if (choice === "ntg") {
     state.setCount++;
-    state.setDetails.push({ type: "NTG SET", drugs: ["序列沿用（涵蓋一般藥品）"], reason: "規則 4 沿用至最高階 NTG", tag: "ntg" });
+    state.setDetails.push({
+      type: "NTG SET",
+      drugs: [comboPrefix + "序列沿用（涵蓋一般藥品）"],
+      reason: state.hasCombo ? "規則 2 + 規則 4 共同判斷：組合處方併入序列，最高階為 NTG" : "規則 4 沿用至最高階 NTG",
+      tag: "ntg"
+    });
     outcome = "整段使用 NTG SET（沿用）"; setAdd = "+1";
   } else if (choice === "general") {
     state.setCount++;
-    state.setDetails.push({ type: "一般 SET", drugs: ["序列沿用"], reason: "規則 4 全為一般 SET", tag: "general" });
+    state.setDetails.push({
+      type: "一般 SET",
+      drugs: [comboPrefix + "序列沿用"],
+      reason: state.hasCombo ? "規則 2 + 規則 4 共同判斷：組合處方併入序列，全為一般 SET" : "規則 4 全為一般 SET",
+      tag: "general"
+    });
     outcome = "整段使用一般 SET（沿用）"; setAdd = "+1";
   } else {
     outcome = "無剩餘藥品"; setAdd = "";
   }
   state.pathHistory.push({
     rule: "規則 4",
-    question: "最高階 SET？",
+    question: state.hasCombo ? "組合處方 + 序列的最高階？" : "最高階 SET？",
     answer: getChoiceLabel(choice),
     outcome: outcome,
     setAdd: setAdd,
@@ -1036,9 +1134,6 @@ function renderResult(main) {
         <button class="btn btn-primary" onclick="reset()">
           <span class="btn-icon">↻</span>重新判斷
         </button>
-        <button class="btn btn-secondary" onclick="window.print()">
-          <span class="btn-icon">🖨</span>列印結果
-        </button>
       </div>
     </div>
   `;
@@ -1049,9 +1144,11 @@ function reset() {
   state.step = 0;
   state.subStep = null;
   state._tempCount = null;
+  state.hasCombo = false;
   state.setCount = 0;
   state.setDetails = [];
   state.pathHistory = [];
+  state._snapshots = [];
   state.drugContext = null;
   render();
 }
