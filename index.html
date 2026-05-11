@@ -1,0 +1,1079 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>化療輸液套（SET）選擇 — 互動決策流程</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Microsoft JhengHei", "微軟正黑體", sans-serif;
+    background: linear-gradient(135deg, #F0FDFA 0%, #E0F7F4 100%);
+    color: #1E293B;
+    min-height: 100vh;
+    padding: 20px;
+  }
+  .container {
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+  header {
+    background: #0F3D3E;
+    color: white;
+    padding: 24px 32px;
+    border-radius: 12px 12px 0 0;
+    border-left: 6px solid #02C39A;
+  }
+  header h1 { font-size: 24px; margin-bottom: 6px; }
+  header .subtitle { font-size: 13px; color: #02C39A; font-style: italic; }
+
+  /* 進度條 */
+  .progress-bar {
+    background: white;
+    padding: 16px 32px;
+    border-bottom: 1px solid #CBD5E1;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .progress-step {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex: 1;
+    position: relative;
+  }
+  .progress-step:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    width: 100%;
+    height: 2px;
+    background: #CBD5E1;
+    z-index: 0;
+  }
+  .progress-step.active:not(:last-child)::after,
+  .progress-step.completed:not(:last-child)::after {
+    background: #02C39A;
+  }
+  .step-circle {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: #CBD5E1;
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    font-size: 14px;
+    z-index: 1;
+    position: relative;
+  }
+  .progress-step.active .step-circle { background: #028090; box-shadow: 0 0 0 4px rgba(2,128,144,0.2); }
+  .progress-step.completed .step-circle { background: #02C39A; }
+  .step-label { font-size: 11px; margin-top: 6px; color: #64748B; text-align: center; }
+  .progress-step.active .step-label { color: #028090; font-weight: bold; }
+
+  main {
+    background: white;
+    padding: 32px;
+    border-radius: 0 0 12px 12px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.08);
+    min-height: 480px;
+  }
+
+  /* 起始畫面 */
+  .start-screen { text-align: center; padding: 40px 20px; }
+  .start-screen h2 { font-size: 28px; color: #028090; margin-bottom: 16px; }
+  .start-screen p { color: #64748B; margin-bottom: 24px; line-height: 1.7; font-size: 15px; }
+  .start-buttons { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; margin-top: 32px; }
+
+  /* 問題畫面 */
+  .question-screen { padding: 16px 0; }
+  .rule-badge {
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-size: 13px;
+    font-weight: bold;
+    color: white;
+    margin-bottom: 16px;
+  }
+  .question-screen h2 {
+    font-size: 24px;
+    color: #1E293B;
+    margin-bottom: 12px;
+    line-height: 1.4;
+  }
+  .question-hint {
+    background: #F0FDFA;
+    border-left: 4px solid #02C39A;
+    padding: 12px 16px;
+    margin: 16px 0 24px;
+    border-radius: 0 8px 8px 0;
+    font-size: 14px;
+    color: #1E293B;
+    line-height: 1.7;
+  }
+  .question-hint strong { color: #028090; }
+  .answer-buttons { display: flex; gap: 16px; flex-wrap: wrap; }
+
+  /* 按鈕 */
+  .btn {
+    padding: 14px 32px;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: bold;
+    transition: all 0.2s ease;
+    flex: 1;
+    min-width: 140px;
+  }
+  .btn-yes {
+    background: #028090;
+    color: white;
+  }
+  .btn-yes:hover { background: #016878; transform: translateY(-2px); box-shadow: 0 6px 20px rgba(2,128,144,0.3); }
+  .btn-no {
+    background: #F8FAFC;
+    color: #1E293B;
+    border: 2px solid #CBD5E1;
+  }
+  .btn-no:hover { border-color: #028090; transform: translateY(-2px); }
+  .btn-primary {
+    background: #028090;
+    color: white;
+  }
+  .btn-primary:hover { background: #016878; transform: translateY(-2px); }
+  .btn-secondary {
+    background: white;
+    color: #028090;
+    border: 2px solid #028090;
+  }
+  .btn-secondary:hover { background: #F0FDFA; }
+  .btn-icon { margin-right: 8px; font-size: 18px; vertical-align: -2px; }
+
+  /* 選項按鈕（規則 4）*/
+  .choice-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+    margin-top: 16px;
+  }
+  .choice-btn {
+    padding: 16px;
+    border: 2px solid #CBD5E1;
+    background: white;
+    border-radius: 10px;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.2s ease;
+    font-family: inherit;
+    color: #1E293B;
+  }
+  .choice-btn:hover {
+    border-color: #028090;
+    background: #F0FDFA;
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(2,128,144,0.15);
+  }
+  .choice-btn .choice-title {
+    font-size: 15px;
+    font-weight: bold;
+    color: #028090;
+    margin-bottom: 6px;
+  }
+  .choice-btn .choice-desc {
+    font-size: 12px;
+    color: #64748B;
+  }
+
+  /* 路徑歷史 */
+  .path-history {
+    background: #F8FAFC;
+    border-radius: 10px;
+    padding: 16px 20px;
+    margin-top: 24px;
+  }
+  .path-history h3 {
+    font-size: 13px;
+    color: #64748B;
+    margin-bottom: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .path-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px dashed #E2E8F0;
+    font-size: 13px;
+  }
+  .path-item:last-child { border-bottom: none; }
+  .path-rule {
+    background: #028090;
+    color: white;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: bold;
+    white-space: nowrap;
+  }
+  .path-answer { color: #64748B; }
+  .path-outcome { font-weight: bold; color: #1E293B; }
+  .path-set-add {
+    background: #E65C00;
+    color: white;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: bold;
+    margin-left: auto;
+  }
+
+  /* 結果畫面 */
+  .result-screen { padding: 16px 0; }
+  .result-header {
+    background: linear-gradient(135deg, #028090, #00A896);
+    color: white;
+    padding: 32px;
+    border-radius: 12px;
+    text-align: center;
+    margin-bottom: 24px;
+  }
+  .result-header h2 { font-size: 16px; opacity: 0.9; margin-bottom: 8px; }
+  .result-total {
+    font-size: 56px;
+    font-weight: bold;
+    line-height: 1;
+    margin: 12px 0;
+  }
+  .result-total .unit { font-size: 24px; opacity: 0.8; }
+  .result-summary {
+    background: #F8FAFC;
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin-bottom: 20px;
+  }
+  .result-summary h3 {
+    font-size: 16px;
+    color: #028090;
+    margin-bottom: 14px;
+  }
+  .set-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid #E2E8F0;
+  }
+  .set-item:last-child { border-bottom: none; }
+  .set-num {
+    background: #028090;
+    color: white;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+  .set-info { flex: 1; font-size: 14px; }
+  .set-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: bold;
+    color: white;
+    margin-right: 6px;
+  }
+  .set-tag.tpn { background: #E65C00; }
+  .set-tag.ntg { background: #2E7D32; }
+  .set-tag.general { background: #546E7A; }
+  .set-tag.discard { background: #B71C1C; }
+
+  /* 預設範例 */
+  .preset-modal {
+    background: #F0FDFA;
+    border-radius: 10px;
+    padding: 20px;
+    margin-top: 20px;
+    border: 1px solid #02C39A;
+  }
+  .preset-modal h3 {
+    font-size: 16px;
+    color: #028090;
+    margin-bottom: 12px;
+  }
+  .preset-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 10px;
+  }
+  .preset-item {
+    background: white;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    padding: 12px 14px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    text-align: left;
+    font-family: inherit;
+  }
+  .preset-item:hover {
+    border-color: #028090;
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(2,128,144,0.15);
+  }
+  .preset-item .preset-title {
+    font-weight: bold;
+    color: #028090;
+    margin-bottom: 4px;
+    font-size: 14px;
+  }
+  .preset-item .preset-desc {
+    color: #64748B;
+    font-size: 12px;
+  }
+
+  footer {
+    text-align: center;
+    margin-top: 16px;
+    color: #64748B;
+    font-size: 12px;
+  }
+  footer a { color: #028090; }
+
+  /* RWD */
+  @media (max-width: 640px) {
+    .progress-step .step-label { display: none; }
+    .start-buttons, .answer-buttons { flex-direction: column; }
+    .btn { width: 100%; }
+    .result-total { font-size: 42px; }
+  }
+
+  /* 動畫 */
+  .fade-in {
+    animation: fadeIn 0.3s ease-in;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* 計數器輸入 */
+  .counter-container {
+    background: linear-gradient(135deg, #F0FDFA, #E0F7F4);
+    border: 2px solid #028090;
+    border-radius: 12px;
+    padding: 24px;
+    margin-top: 20px;
+    text-align: center;
+  }
+  .counter-label {
+    font-size: 15px;
+    font-weight: bold;
+    color: #028090;
+    margin-bottom: 16px;
+  }
+  .counter-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .counter-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 2px solid #028090;
+    background: white;
+    color: #028090;
+    font-size: 22px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    line-height: 1;
+  }
+  .counter-btn:hover:not(:disabled) {
+    background: #028090;
+    color: white;
+    transform: scale(1.1);
+  }
+  .counter-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+  }
+  .counter-display {
+    font-size: 48px;
+    font-weight: bold;
+    color: #028090;
+    min-width: 80px;
+    line-height: 1;
+  }
+  .counter-unit {
+    font-size: 16px;
+    color: #64748B;
+    margin-left: 8px;
+  }
+  .counter-confirm-btn {
+    background: #028090;
+    color: white;
+    padding: 12px 32px;
+    border: none;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.2s ease;
+  }
+  .counter-confirm-btn:hover {
+    background: #016878;
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(2,128,144,0.3);
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>化療輸液套（SET）選擇 — 互動決策流程</h1>
+    <div class="subtitle">Interactive Decision Flow for Chemotherapy IV Set Selection</div>
+  </header>
+
+  <div class="progress-bar" id="progressBar"></div>
+
+  <main id="main"></main>
+
+  <footer>
+    依據台大藥劑部化療調劑組注射藥品調配一覽表（2025/10/23 版）
+  </footer>
+</div>
+
+<script>
+// ===== 狀態 =====
+const state = {
+  step: 0,           // 0=起始, 1=化療確認, 2=組合處方, 3=用完即丟, 4=≥1200×2, 5=階層沿用, 6=結果
+  subStep: null,     // null | "counter"（計數器輸入子狀態）
+  setCount: 0,
+  setDetails: [],
+  pathHistory: [],
+  drugContext: null,
+};
+
+// ===== 規則定義 =====
+const RULES = [
+  null, // index 0 placeholder
+  { name: "化療藥確認與 CSTD", color: "#028090" },
+  { name: "規則 2：組合處方", color: "#00A896" },
+  { name: "規則 3：用完即丟", color: "#E65C00" },
+  { name: "規則 5：≥1200 min × 2 例外", color: "#9333EA" },
+  { name: "規則 4：SET 階層沿用", color: "#02C39A" },
+];
+
+// ===== 預設範例 =====
+const PRESETS = [
+  {
+    id: "gc",
+    title: "GC：Gemcitabine + Cisplatin",
+    desc: "膀胱癌標準方案，依序給藥",
+    answer: "1 條一般 SET",
+  },
+  {
+    id: "tp",
+    title: "TP：Docetaxel + Cisplatin",
+    desc: "前列腺癌方案，含 NTG",
+    answer: "1 條 NTG SET",
+  },
+  {
+    id: "cabazi",
+    title: "Cabazitaxel + Cisplatin",
+    desc: "前列腺癌方案，含 TPN（Filter 橘）",
+    answer: "1 條 TPN SET",
+  },
+  {
+    id: "pembro",
+    title: "Pembrolizumab 單藥",
+    desc: "免疫治療，-mab 用完即丟",
+    answer: "1 條 TPN SET（用完即丟）",
+  },
+  {
+    id: "evp",
+    title: "EV + P：Padcev + Pembrolizumab",
+    desc: "兩個用完即丟（ADC + -mab）",
+    answer: "2 條（1 一般 + 1 TPN）",
+  },
+  {
+    id: "ffu_pump",
+    title: "F-FU + Leucovorin 同時 24h pump",
+    desc: "兩筆皆 1440 min（規則 5 觸發）",
+    answer: "2 條一般 SET",
+  },
+  {
+    id: "bep",
+    title: "BEP：Bleomycin + Etoposide + Cisplatin",
+    desc: "睪丸癌方案，序列含 NTG",
+    answer: "1 條 NTG SET",
+  },
+  {
+    id: "bev_gc",
+    title: "Bev + GC（D2）",
+    desc: "Bevacizumab 用完即丟 + GC 沿用",
+    answer: "2 條一般 SET",
+  },
+];
+
+// ===== 渲染 =====
+function render() {
+  renderProgress();
+  const main = document.getElementById("main");
+  main.innerHTML = "";
+  main.classList.add("fade-in");
+  setTimeout(() => main.classList.remove("fade-in"), 300);
+
+  if (state.step === 0) renderStart(main);
+  else if (state.step >= 1 && state.step <= 5) renderQuestion(main);
+  else if (state.step === 6) renderResult(main);
+}
+
+function renderProgress() {
+  const bar = document.getElementById("progressBar");
+  bar.innerHTML = "";
+  const steps = [
+    { num: "1", label: "化療確認" },
+    { num: "2", label: "組合處方" },
+    { num: "3", label: "用完即丟" },
+    { num: "4", label: "≥1200×2" },
+    { num: "5", label: "階層沿用" },
+  ];
+  steps.forEach((s, i) => {
+    const div = document.createElement("div");
+    div.className = "progress-step";
+    if (state.step === i + 1) div.classList.add("active");
+    if (state.step > i + 1) div.classList.add("completed");
+    div.innerHTML = `<div class="step-circle">${state.step > i + 1 ? "✓" : s.num}</div><div class="step-label">${s.label}</div>`;
+    bar.appendChild(div);
+  });
+}
+
+// ===== 起始畫面 =====
+function renderStart(main) {
+  main.innerHTML = `
+    <div class="start-screen">
+      <h2>備品計算決策流程</h2>
+      <p>由上而下逐步判斷處方狀況，工具會根據五大規則自動計算所需 SET 條數與類型</p>
+      <p style="font-size: 13px; color: #94a3b8;">適合單筆處方檢核、新進護理師訓練、臨床教學使用</p>
+      <div class="start-buttons">
+        <button class="btn btn-primary" onclick="startFlow()">
+          <span class="btn-icon">▶</span>開始判斷
+        </button>
+        <button class="btn btn-secondary" onclick="showPresets()">
+          <span class="btn-icon">📋</span>載入範例處方
+        </button>
+      </div>
+      <div id="presetArea"></div>
+    </div>
+  `;
+}
+
+function showPresets() {
+  const area = document.getElementById("presetArea");
+  if (area.innerHTML) { area.innerHTML = ""; return; }
+  let html = `<div class="preset-modal">
+    <h3>選擇一個範例處方（自動套用情境）</h3>
+    <div class="preset-list">`;
+  PRESETS.forEach(p => {
+    html += `<button class="preset-item" onclick="loadPreset('${p.id}')">
+      <div class="preset-title">${p.title}</div>
+      <div class="preset-desc">${p.desc} → ${p.answer}</div>
+    </button>`;
+  });
+  html += `</div></div>`;
+  area.innerHTML = html;
+}
+
+function loadPreset(id) {
+  state.drugContext = id;
+  startFlow();
+}
+
+function startFlow() {
+  // 從 step 1 開始（化療確認問題）
+  state.step = 1;
+  state.subStep = null;
+  state.setCount = 0;
+  state.setDetails = [];
+  state.pathHistory = [];
+  render();
+}
+
+// ===== 問題畫面 =====
+function renderQuestion(main) {
+  const rule = RULES[state.step];
+  let questionHTML = "";
+
+  if (state.step === 1) {
+    questionHTML = renderChemoCSTD(rule);
+  } else if (state.step === 2) {
+    questionHTML = renderRule2(rule);
+  } else if (state.step === 3) {
+    questionHTML = state.subStep === "counter" ? renderRule3Counter(rule) : renderRule3(rule);
+  } else if (state.step === 4) {
+    questionHTML = state.subStep === "counter" ? renderRule5Counter(rule) : renderRule5(rule);
+  } else if (state.step === 5) {
+    questionHTML = renderRule4(rule);
+  }
+
+  main.innerHTML = `
+    <div class="question-screen">
+      ${questionHTML}
+      ${renderPathHistory()}
+    </div>
+  `;
+}
+
+// ===== Step 1：化療確認 + CSTD =====
+function renderChemoCSTD(rule) {
+  const presetHint = state.drugContext ? getPresetHint(state.drugContext, 1) : "";
+  return `
+    <span class="rule-badge" style="background:${rule.color}">${rule.name}</span>
+    <h2>本日處方中是否含化療藥物？</h2>
+    <div class="question-hint">
+      <strong>判斷標準</strong>：<br>
+      • 處方中包含抗癌藥物（給藥紀錄會有 <strong>「化療」</strong>標示）<br>
+      • 若有 → 所有化療藥物的調配、輸注、處置皆必須使用 <strong>CSTD（密閉給藥裝置）</strong><br>
+      • 若無 → 本次判斷無需備抗癌藥 SET（一般輸液不在本流程範圍）
+      ${presetHint}
+    </div>
+    <div class="answer-buttons">
+      <button class="btn btn-yes" onclick="answerChemoCSTD(true)">是，有化療藥物（需 CSTD）</button>
+      <button class="btn btn-no" onclick="answerChemoCSTD(false)">否，無化療藥物</button>
+    </div>
+  `;
+}
+
+function answerChemoCSTD(hasChemo) {
+  if (hasChemo) {
+    state.pathHistory.push({
+      rule: "化療確認",
+      question: "是否有化療藥物？",
+      answer: "是",
+      outcome: "✓ 所有藥物必須使用 CSTD，繼續判斷",
+    });
+    state.step = 2;
+  } else {
+    state.pathHistory.push({
+      rule: "化療確認",
+      question: "是否有化療藥物？",
+      answer: "否",
+      outcome: "本流程僅適用化療藥物備品計算",
+    });
+    state.step = 6;  // 直接到結果頁
+  }
+  render();
+}
+
+function renderRule2(rule) {
+  const presetHint = state.drugContext ? getPresetHint(state.drugContext, 2) : "";
+  return `
+    <span class="rule-badge" style="background:${rule.color}">${rule.name}</span>
+    <h2>本日處方中，是否有藥品混合於同一包稀釋液？</h2>
+    <div class="question-hint">
+      <strong>觸發條件（任一即可）</strong>：<br>
+      • 治療單同一行同時列出兩種藥品（如「Pertuzumab + Trastuzumab」）<br>
+      • 兩個以上藥品共用同一稀釋溶液體積，且開始時間相同<br>
+      • 特殊醫囑標示「mix」「+」「合併」「混合」「同袋」「same bag」
+      ${presetHint}
+    </div>
+    <div class="answer-buttons">
+      <button class="btn btn-yes" onclick="answerRule2(true)">是，有組合處方</button>
+      <button class="btn btn-no" onclick="answerRule2(false)">否，各藥分包輸注</button>
+    </div>
+  `;
+}
+
+function answerRule2(hasCombo) {
+  if (hasCombo) {
+    state.setCount++;
+    state.setDetails.push({
+      type: "依組合中規格較高者",
+      drugs: ["組合處方（同袋）"],
+      reason: "規則 2 組合處方共用 SET",
+      tag: "general",
+    });
+    state.pathHistory.push({
+      rule: "規則 2",
+      question: "是否組合處方？",
+      answer: "是",
+      outcome: "視為一個給藥單元，+1 條 SET",
+      setAdd: "+1",
+    });
+  } else {
+    state.pathHistory.push({
+      rule: "規則 2",
+      question: "是否組合處方？",
+      answer: "否",
+      outcome: "各藥獨立判斷，進入規則 3",
+    });
+  }
+  state.step = 3;
+  render();
+}
+
+function renderRule3(rule) {
+  const presetHint = state.drugContext ? getPresetHint(state.drugContext, 3) : "";
+  return `
+    <span class="rule-badge" style="background:${rule.color}">${rule.name}</span>
+    <h2>剩餘藥品中，是否有 -mab、ADC 或特殊載體？</h2>
+    <div class="question-hint">
+      <strong>用完即丟三類</strong>：<br>
+      • <strong>單株抗體 -mab</strong>：Bevacizumab、Pembrolizumab、Nivolumab、Trastuzumab、Rituximab 等<br>
+      • <strong>ADC 抗體藥物複合體</strong>：Mylotarg、Enhertu、Kadcyla、Polivy、Adcetris、Padcev 等<br>
+      • <strong>類別 B 特殊載體</strong>：Lipo-Dox、ONIVYDE、Abraxane
+      ${presetHint}
+    </div>
+    <div class="answer-buttons">
+      <button class="btn btn-yes" onclick="answerRule3(true)">是，至少一筆用完即丟</button>
+      <button class="btn btn-no" onclick="answerRule3(false)">否，皆非以上類別</button>
+    </div>
+  `;
+}
+
+function answerRule3(hasDiscard) {
+  if (hasDiscard) {
+    // 進入計數器子狀態，不立即離開 step 3
+    state.subStep = "counter";
+    state._tempCount = 1;  // 預設值
+    render();
+  } else {
+    state.pathHistory.push({
+      rule: "規則 3",
+      question: "是否用完即丟？",
+      answer: "否",
+      outcome: "進入規則 5 判斷",
+    });
+    state.step = 4;
+    render();
+  }
+}
+
+function renderRule3Counter(rule) {
+  const n = state._tempCount || 1;
+  return `
+    <span class="rule-badge" style="background:${rule.color}">${rule.name}</span>
+    <h2>請輸入用完即丟藥品的品項數量</h2>
+    <div class="question-hint">
+      <strong>計算範例</strong>：<br>
+      • EV+P 方案 → 2 個（Padcev、Pembrolizumab）<br>
+      • Bev + GC → 1 個（Bevacizumab；GC 走規則 4 沿用）<br>
+      • Bev + IFL → 1 個（Bevacizumab；IFL 走規則 4 沿用）
+    </div>
+    <div class="counter-container">
+      <div class="counter-label">用完即丟品項數</div>
+      <div class="counter-controls">
+        <button class="counter-btn" onclick="adjustCount(-1)" ${n <= 1 ? "disabled" : ""}>−</button>
+        <span class="counter-display">${n}<span class="counter-unit">個</span></span>
+        <button class="counter-btn" onclick="adjustCount(1)">+</button>
+      </div>
+      <button class="counter-confirm-btn" onclick="confirmRule3Count()">確認 ${n} 個用完即丟</button>
+    </div>
+  `;
+}
+
+function adjustCount(delta) {
+  state._tempCount = Math.max(1, (state._tempCount || 1) + delta);
+  render();
+}
+
+function confirmRule3Count() {
+  const count = state._tempCount || 1;
+  for (let i = 0; i < count; i++) {
+    state.setCount++;
+    state.setDetails.push({
+      type: "用完即丟",
+      drugs: [`用完即丟藥品 ${i + 1}`],
+      reason: "規則 3 -mab／ADC／特殊載體",
+      tag: "discard",
+    });
+  }
+  state.pathHistory.push({
+    rule: "規則 3",
+    question: "是否用完即丟？",
+    answer: "是",
+    outcome: `${count} 個用完即丟，各自獨立 SET`,
+    setAdd: `+${count}`,
+  });
+  state.subStep = null;
+  state._tempCount = null;
+  state.step = 4;
+  render();
+}
+
+function renderRule5(rule) {
+  const presetHint = state.drugContext ? getPresetHint(state.drugContext, 4) : "";
+  return `
+    <span class="rule-badge" style="background:${rule.color}">${rule.name}</span>
+    <h2>同日是否有 2 筆或以上藥品 DURATION ≥ 1200 min？</h2>
+    <div class="question-hint">
+      <strong>觸發條件（必須兩筆同時 ≥1200 min）</strong>：<br>
+      • 例：F-FU 1440 min + Leucovorin 1440 min → ✓ 觸發<br>
+      • 例：F-FU 1440 min + Cisplatin 60 min → ✗ 不觸發（只有一筆 ≥1200）<br>
+      • 時間判斷務必使用<strong>給藥紀錄</strong>資料，不得使用治療單時間
+      ${presetHint}
+    </div>
+    <div class="answer-buttons">
+      <button class="btn btn-yes" onclick="answerRule5(true)">是，有 2 筆以上 ≥1200 min</button>
+      <button class="btn btn-no" onclick="answerRule5(false)">否</button>
+    </div>
+  `;
+}
+
+function answerRule5(triggered) {
+  if (triggered) {
+    state.subStep = "counter";
+    state._tempCount = 2;  // 至少兩筆才會觸發
+    render();
+  } else {
+    state.pathHistory.push({
+      rule: "規則 5",
+      question: "≥1200 min × 2？",
+      answer: "否",
+      outcome: "進入規則 4 沿用判斷",
+    });
+    state.step = 5;
+    render();
+  }
+}
+
+function renderRule5Counter(rule) {
+  const n = state._tempCount || 2;
+  return `
+    <span class="rule-badge" style="background:${rule.color}">${rule.name}</span>
+    <h2>請輸入 DURATION ≥1200 min 的藥品數量</h2>
+    <div class="question-hint">
+      <strong>注意</strong>：至少需 2 筆才觸發此規則。觸發的藥品各自獨立 SET。<br>
+      • F-FU + Leucovorin 同時 pump 24h → 2 個<br>
+      • F-FU + Methotrexate + Leucovorin 同時長時間 → 3 個
+    </div>
+    <div class="counter-container">
+      <div class="counter-label">≥1200 min 藥品數</div>
+      <div class="counter-controls">
+        <button class="counter-btn" onclick="adjustCountR5(-1)" ${n <= 2 ? "disabled" : ""}>−</button>
+        <span class="counter-display">${n}<span class="counter-unit">個</span></span>
+        <button class="counter-btn" onclick="adjustCountR5(1)">+</button>
+      </div>
+      <button class="counter-confirm-btn" onclick="confirmRule5Count()">確認 ${n} 個 ≥1200 min</button>
+    </div>
+  `;
+}
+
+function adjustCountR5(delta) {
+  state._tempCount = Math.max(2, (state._tempCount || 2) + delta);
+  render();
+}
+
+function confirmRule5Count() {
+  const count = state._tempCount || 2;
+  for (let i = 0; i < count; i++) {
+    state.setCount++;
+    state.setDetails.push({
+      type: "一般 SET（規則 5 例外）",
+      drugs: [`長時間輸注藥品 ${i + 1}`],
+      reason: "規則 5 ≥1200 min × 2",
+      tag: "general",
+    });
+  }
+  state.pathHistory.push({
+    rule: "規則 5",
+    question: "≥1200 min × 2？",
+    answer: "是",
+    outcome: `${count} 個觸發，各自獨立 SET`,
+    setAdd: `+${count}`,
+  });
+  state.subStep = null;
+  state._tempCount = null;
+  state.step = 5;
+  render();
+}
+
+function renderRule4(rule) {
+  const presetHint = state.drugContext ? getPresetHint(state.drugContext, 5) : "";
+  return `
+    <span class="rule-badge" style="background:${rule.color}">${rule.name}</span>
+    <h2>剩餘依序給藥的藥品序列中，最高階 SET 為何？</h2>
+    <div class="question-hint">
+      <strong>沿用核心原則</strong>：序列以最高階 SET 為主，整段使用該 SET<br>
+      • SET 階層：<strong>TPN ＞ NTG ＞ 一般</strong>（單一階層）<br>
+      • TPN SET 可用於 NTG SET 藥品；TPN／NTG SET 可用於一般 SET 藥品<br>
+      • 反向不可（一般 SET 線不可用於 TPN／NTG 藥品）
+      ${presetHint}
+    </div>
+    <div class="choice-grid">
+      <button class="choice-btn" onclick="answerRule4('tpn')">
+        <div class="choice-title">序列含 TPN SET 藥品</div>
+        <div class="choice-desc">含 Paclitaxel、Cabazitaxel 等 → 整段使用 1 條 TPN SET（可同時涵蓋 NTG、一般藥品）</div>
+      </button>
+      <button class="choice-btn" onclick="answerRule4('ntg')">
+        <div class="choice-title">序列含 NTG SET（不含 TPN）</div>
+        <div class="choice-desc">含 Docetaxel、Etoposide、Carmustine → 整段使用 1 條 NTG SET</div>
+      </button>
+      <button class="choice-btn" onclick="answerRule4('general')">
+        <div class="choice-title">全部為一般 SET 藥品</div>
+        <div class="choice-desc">如 GC、MVAC、5-FU 等 → 整段使用 1 條一般 SET</div>
+      </button>
+      <button class="choice-btn" onclick="answerRule4('none')">
+        <div class="choice-title">已無剩餘藥品</div>
+        <div class="choice-desc">前面規則已涵蓋所有藥品</div>
+      </button>
+    </div>
+  `;
+}
+
+function answerRule4(choice) {
+  let outcome = "", setAdd = "";
+  if (choice === "tpn") {
+    state.setCount++;
+    state.setDetails.push({ type: "TPN SET", drugs: ["序列沿用（涵蓋 NTG、一般藥品）"], reason: "規則 4 沿用至最高階 TPN", tag: "tpn" });
+    outcome = "整段使用 TPN SET（沿用）"; setAdd = "+1";
+  } else if (choice === "ntg") {
+    state.setCount++;
+    state.setDetails.push({ type: "NTG SET", drugs: ["序列沿用（涵蓋一般藥品）"], reason: "規則 4 沿用至最高階 NTG", tag: "ntg" });
+    outcome = "整段使用 NTG SET（沿用）"; setAdd = "+1";
+  } else if (choice === "general") {
+    state.setCount++;
+    state.setDetails.push({ type: "一般 SET", drugs: ["序列沿用"], reason: "規則 4 全為一般 SET", tag: "general" });
+    outcome = "整段使用一般 SET（沿用）"; setAdd = "+1";
+  } else {
+    outcome = "無剩餘藥品"; setAdd = "";
+  }
+  state.pathHistory.push({
+    rule: "規則 4",
+    question: "最高階 SET？",
+    answer: getChoiceLabel(choice),
+    outcome: outcome,
+    setAdd: setAdd,
+  });
+  state.step = 6;
+  render();
+}
+
+function getChoiceLabel(c) {
+  return { tpn: "含 TPN（涵蓋所有）", ntg: "含 NTG（涵蓋一般）", general: "全為一般", none: "無剩餘" }[c];
+}
+
+// ===== 路徑歷史 =====
+function renderPathHistory() {
+  if (state.pathHistory.length === 0) return "";
+  let html = `<div class="path-history"><h3>判斷路徑</h3>`;
+  state.pathHistory.forEach(p => {
+    html += `<div class="path-item">
+      <span class="path-rule">${p.rule}</span>
+      <span class="path-answer">${p.question} → ${p.answer}</span>
+      <span class="path-outcome">${p.outcome || ""}</span>
+      ${p.setAdd ? `<span class="path-set-add">${p.setAdd} 條</span>` : ""}
+    </div>`;
+  });
+  html += `<div style="margin-top: 12px; padding-top: 12px; border-top: 2px solid #028090; font-weight: bold; color: #028090;">
+    目前累計：${state.setCount} 條 SET
+  </div></div>`;
+  return html;
+}
+
+// ===== 結果畫面 =====
+function renderResult(main) {
+  let html = `
+    <div class="result-screen">
+      <div class="result-header">
+        <h2>備品計算結果</h2>
+        <div class="result-total">${state.setCount} <span class="unit">條 SET</span></div>
+        <div style="font-size: 14px; opacity: 0.9;">依據本次判斷流程的累計總數</div>
+      </div>
+
+      <div class="result-summary">
+        <h3>SET 明細</h3>`;
+
+  if (state.setDetails.length === 0) {
+    html += `<p style="color: #64748B; font-style: italic;">本次判斷未產生 SET（請確認處方是否有抗癌藥物）</p>`;
+  } else {
+    state.setDetails.forEach((s, i) => {
+      html += `<div class="set-item">
+        <div class="set-num">${i + 1}</div>
+        <div class="set-info">
+          <span class="set-tag ${s.tag}">${s.type}</span>
+          <span>${s.drugs.join("、")}</span>
+          <div style="color: #64748B; font-size: 12px; margin-top: 4px;">原因：${s.reason}</div>
+        </div>
+      </div>`;
+    });
+  }
+
+  html += `</div>
+
+      <div class="result-summary">
+        <h3>完整判斷路徑</h3>`;
+  state.pathHistory.forEach(p => {
+    html += `<div class="path-item">
+      <span class="path-rule">${p.rule}</span>
+      <span class="path-answer">${p.question} → ${p.answer}</span>
+      <span class="path-outcome">${p.outcome || ""}</span>
+      ${p.setAdd ? `<span class="path-set-add">${p.setAdd}</span>` : ""}
+    </div>`;
+  });
+  html += `</div>
+
+      <div class="answer-buttons" style="margin-top: 24px;">
+        <button class="btn btn-primary" onclick="reset()">
+          <span class="btn-icon">↻</span>重新判斷
+        </button>
+        <button class="btn btn-secondary" onclick="window.print()">
+          <span class="btn-icon">🖨</span>列印結果
+        </button>
+      </div>
+    </div>
+  `;
+  main.innerHTML = html;
+}
+
+function reset() {
+  state.step = 0;
+  state.subStep = null;
+  state._tempCount = null;
+  state.setCount = 0;
+  state.setDetails = [];
+  state.pathHistory = [];
+  state.drugContext = null;
+  render();
+}
+
+// ===== 預設範例提示 =====
+function getPresetHint(id, step) {
+  const hints = {
+    gc: { 1: "情境提示：抗癌化療處方，需要 CSTD", 2: "情境提示：Gemcitabine + Cisplatin，分包輸注", 3: "情境提示：兩藥皆非 -mab、ADC、特殊載體", 4: "情境提示：Gemcitabine 30 min + Cisplatin 60 min", 5: "情境提示：兩藥皆一般 SET" },
+    tp: { 1: "情境提示：抗癌化療處方，需要 CSTD", 2: "情境提示：Docetaxel + Cisplatin，分包輸注", 3: "情境提示：兩藥皆非 -mab、ADC、特殊載體", 4: "情境提示：Docetaxel 60 min + Cisplatin 60 min", 5: "情境提示：Docetaxel 為 NTG SET" },
+    cabazi: { 1: "情境提示：抗癌化療處方，需要 CSTD", 2: "情境提示：Cabazitaxel + Cisplatin，分包輸注", 3: "情境提示：Cabazitaxel 屬 TPN 可沿用組（非 -mab/ADC）", 4: "情境提示：Cabazitaxel 60 min + Cisplatin 60 min", 5: "情境提示：Cabazitaxel 為 TPN SET" },
+    pembro: { 1: "情境提示：抗癌化療處方，需要 CSTD", 2: "情境提示：Pembrolizumab 單藥處方", 3: "情境提示：Pembrolizumab 為 -mab（用完即丟），1 個", 4: "", 5: "" },
+    evp: { 1: "情境提示：抗癌化療處方，需要 CSTD", 2: "情境提示：Padcev + Pembrolizumab，分包輸注", 3: "情境提示：Padcev 為 ADC、Pembrolizumab 為 -mab，皆用完即丟，2 個", 4: "", 5: "" },
+    ffu_pump: { 1: "情境提示：抗癌化療處方，需要 CSTD", 2: "情境提示：F-FU + Leucovorin，分包輸注（兩個 pump）", 3: "情境提示：兩藥皆非 -mab、ADC、特殊載體", 4: "情境提示：兩藥皆 1440 min ≥ 1200 min，2 個", 5: "" },
+    bep: { 1: "情境提示：抗癌化療處方，需要 CSTD", 2: "情境提示：Bleomycin + Etoposide + Cisplatin，分包輸注", 3: "情境提示：三藥皆非 -mab、ADC、特殊載體", 4: "情境提示：三藥輸注時間皆短", 5: "情境提示：序列含 Etoposide（NTG SET）" },
+    bev_gc: { 1: "情境提示：抗癌化療處方，需要 CSTD", 2: "情境提示：Bevacizumab + Gemcitabine + Cisplatin", 3: "情境提示：Bevacizumab 為 -mab（用完即丟），1 個", 4: "情境提示：剩餘 GC 兩藥皆短時間", 5: "情境提示：GC 皆一般 SET" },
+  };
+  const hint = hints[id]?.[step];
+  return hint ? `<br><br><span style="color:#02C39A;font-weight:bold;">💡 ${hint}</span>` : "";
+}
+
+// ===== 啟動 =====
+render();
+</script>
+</body>
+</html>
